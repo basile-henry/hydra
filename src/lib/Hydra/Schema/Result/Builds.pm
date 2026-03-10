@@ -110,6 +110,11 @@ __PACKAGE__->table("builds");
   default_value: 36000
   is_nullable: 1
 
+=head2 requiredsystemfeatures
+
+  data_type: 'text'
+  is_nullable: 1
+
 =head2 ischannel
 
   data_type: 'integer'
@@ -216,6 +221,8 @@ __PACKAGE__->add_columns(
   { data_type => "integer", default_value => 3600, is_nullable => 1 },
   "timeout",
   { data_type => "integer", default_value => 36000, is_nullable => 1 },
+  "requiredsystemfeatures",
+  { data_type => "text", is_nullable => 1 },
   "ischannel",
   { data_type => "integer", default_value => 0, is_nullable => 0 },
   "iscurrent",

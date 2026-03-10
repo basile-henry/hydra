@@ -358,7 +358,7 @@ void State::abortUnsupported()
 
         bool supported = false;
         for (auto & machine : machines2) {
-            if (machine.second->supportsStep(step)) {
+            if (machine.second->enabled && machine.second->supportsStep(step)) {
                 step->state.lock()->lastSupported = now;
                 supported = true;
                 break;

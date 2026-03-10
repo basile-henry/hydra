@@ -145,6 +145,7 @@ struct Build
     std::string projectName, jobsetName, jobName;
     time_t timestamp;
     unsigned int maxSilentTime, buildTimeout;
+    nix::StringSet metaRequiredSystemFeatures;
     int localPriority, globalPriority;
 
     std::shared_ptr<Step> toplevel;

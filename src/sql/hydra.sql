@@ -178,6 +178,7 @@ create table Builds (
     maintainers   text, -- meta.maintainers (concatenated, comma-separated)
     maxsilent     integer default 3600, -- meta.maxsilent
     timeout       integer default 36000, -- meta.timeout
+    requiredSystemFeatures text, -- meta.requiredSystemFeatures (comma-separated)
 
     isChannel     integer not null default 0, -- meta.isHydraChannel
     isCurrent     integer default 0,

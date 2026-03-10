@@ -567,6 +567,9 @@ sub checkBuild {
             , finished => 0
             , iscurrent => 1
             , ischannel => getMeta($buildInfo->{meta}->{isChannel}, 0)
+            , requiredsystemfeatures => ref($buildInfo->{meta}->{requiredSystemFeatures}) eq 'ARRAY'
+                ? join(", ", @{$buildInfo->{meta}->{requiredSystemFeatures}})
+                : undef
             });
 
         $build->buildoutputs->create({ name => $_, path => $buildInfo->{outputs}->{$_} })

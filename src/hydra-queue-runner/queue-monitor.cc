@@ -10,6 +10,23 @@
 using namespace nix;
 
 
+static std::string computeSystemType(
+    const std::string & platform,
+    const StringSet & requiredSystemFeatures,
+    bool preferLocalBuild)
+{
+    auto systemType = platform;
+    StringSet features = requiredSystemFeatures;
+    if (preferLocalBuild)
+        features.insert("local");
+    if (!features.empty()) {
+        systemType += ":";
+        systemType += concatStringsSep(",", features);
+    }
+    return systemType;
+}
+
+
 void State::queueMonitor()
 {
     while (true) {
@@ -110,7 +127,8 @@ bool State::getQueuedBuilds(Connection & conn,
         pqxx::work txn(conn);
 
         auto res = txn.exec("select builds.id, builds.jobset_id, jobsets.project as project, "
-             "jobsets.name as jobset, job, drvPath, maxsilent, timeout, timestamp, "
+             "jobsets.name as jobset, job, drvPath, maxsilent, timeout, "
+             "requiredSystemFeatures, timestamp, "
              "globalPriority, priority from Builds "
              "inner join jobsets on builds.jobset_id = jobsets.id "
              "where finished = 0 order by globalPriority desc, random()");
@@ -130,6 +148,14 @@ bool State::getQueuedBuilds(Connection & conn,
             build->jobName = row["job"].as<std::string>();
             build->maxSilentTime = row["maxsilent"].as<int>();
             build->buildTimeout = row["timeout"].as<int>();
+            {
+                auto rsfField = row["requiredSystemFeatures"];
+                if (!rsfField.is_null()) {
+                    auto rsf = rsfField.as<std::string>();
+                    if (!rsf.empty())
+                        build->metaRequiredSystemFeatures = tokenizeString<StringSet>(rsf, ",\t ");
+                }
+            }
             build->timestamp = row["timestamp"].as<time_t>();
             build->globalPriority = row["globalPriority"].as<int>();
             build->localPriority = row["priority"].as<int>();
@@ -502,16 +528,19 @@ Step::ptr State::createStep(ref<Store> destStore,
     step->preferLocalBuild = step->drvOptions->willBuildLocally(*localStore, *step->drv);
     step->isDeterministic = getOr(step->drv->env, "isDetermistic", "0") == "1";
 
-    step->systemType = step->drv->platform;
-    {
-        StringSet features = step->requiredSystemFeatures = step->drvOptions->getRequiredSystemFeatures(*step->drv);
-        if (step->preferLocalBuild)
-            features.insert("local");
-        if (!features.empty()) {
-            step->systemType += ":";
-            step->systemType += concatStringsSep(",", features);
-        }
-    }
+    step->requiredSystemFeatures = step->drvOptions->getRequiredSystemFeatures(*step->drv);
+
+    /* Merge meta.requiredSystemFeatures from the build, if this is
+       the top-level step for a build. These are additional features
+       specified via the derivation's meta attribute, which don't
+       affect the derivation hash. */
+    if (referringBuild && !referringBuild->metaRequiredSystemFeatures.empty())
+        step->requiredSystemFeatures.insert(
+            referringBuild->metaRequiredSystemFeatures.begin(),
+            referringBuild->metaRequiredSystemFeatures.end());
+
+    step->systemType = computeSystemType(
+        step->drv->platform, step->requiredSystemFeatures, step->preferLocalBuild);
 
     /* If this derivation failed previously, give up. */
     if (checkCachedFailure(step, conn))
