@@ -31,75 +31,163 @@ END;
       <tr><th>Nr</th><th>What</th><th>Duration</th><th>Machine</th><th>Status</th></tr>
     </thead>
     <tbody>
-      [% FOREACH step IN steps %]
-        [% IF ( type == "All" ) || ( type == "Failed" && step.busy == 0 && step.status != 0 ) || ( type == "Running" && step.busy != 0 ) %]
-          [% has_log = seen.${step.drvpath} ? 0 : buildStepLogExists(step);
-             seen.${step.drvpath} = 1;
-             log = c.uri_for('/build' build.id 'nixlog' step.stepnr); %]
-          <tr>
-            <td>[% HTML.escape(step.stepnr) %]</td>
-            <td>
-              [% IF step.type == 0 %]
-                Build of <tt>[% INCLUDE renderOutputs outputs=step.buildstepoutputs %]</tt>
-              [% ELSE %]
-                Substitution of <tt>[% INCLUDE renderOutputs outputs=step.buildstepoutputs %]</tt>
-              [% END %]
-            </td>
-            <td>
-              [% IF step.busy == 0;
-                   IF step.stoptime;
-                     INCLUDE renderDuration duration = step.stoptime - step.starttime;
-                   ELSE;
-                     %]<em>n/a</em>[%
-                   END;
-                 ELSIF build.finished;
-                   INCLUDE renderDuration duration = build.stoptime - step.starttime;
-                 ELSE;
-                   INCLUDE renderDuration duration = curTime - step.starttime;
-                 END %]
-            </td>
-            <td>[% IF step.busy != 0 || ((step.machine || step.starttime) && (step.status == 0 || step.status == 1 || step.status == 3 || step.status == 4 || step.status == 7)); INCLUDE renderMachineName machine=step.machine; ELSE; "<em>n/a</em>"; END %]</td>
-            <td class="step-status">
-              [% IF step.busy != 0 %]
-                [% INCLUDE renderBusyStatus %]
-              [% ELSIF step.status == 0 %]
-                [% IF step.isnondeterministic %]
-                  <span class="warn">Succeeded with non-determistic result</span>
+      [% IF type == "All" AND all_steps %]
+        [%# Show all steps including pending ones from the derivation graph %]
+        [% FOREACH step_info IN all_steps %]
+          [% step = step_info.step %]
+          [% IF step %]
+            [%# Existing step - render normally %]
+            [% has_log = seen.${step.drvpath} ? 0 : buildStepLogExists(step);
+               seen.${step.drvpath} = 1;
+               log = c.uri_for('/build' build.id 'nixlog' step.stepnr); %]
+            <tr>
+              <td>[% HTML.escape(step.stepnr) %]</td>
+              <td>
+                [% IF step.type == 0 %]
+                  Build of <tt>[% INCLUDE renderOutputs outputs=step.buildstepoutputs %]</tt>
                 [% ELSE %]
-                  Succeeded
+                  Substitution of <tt>[% INCLUDE renderOutputs outputs=step.buildstepoutputs %]</tt>
                 [% END %]
-                [% IF step.timesbuilt && step.timesbuilt > 1 %]
-                  ([% step.timesbuilt %] times)
+              </td>
+              <td>
+                [% IF step.busy == 0;
+                     IF step.stoptime;
+                       INCLUDE renderDuration duration = step.stoptime - step.starttime;
+                     ELSE;
+                       %]<em>n/a</em>[%
+                     END;
+                   ELSIF build.finished;
+                     INCLUDE renderDuration duration = build.stoptime - step.starttime;
+                   ELSE;
+                     INCLUDE renderDuration duration = curTime - step.starttime;
+                   END %]
+              </td>
+              <td>[% IF step.busy != 0 || ((step.machine || step.starttime) && (step.status == 0 || step.status == 1 || step.status == 3 || step.status == 4 || step.status == 7)); INCLUDE renderMachineName machine=step.machine; ELSE; "<em>n/a</em>"; END %]</td>
+              <td class="step-status">
+                [% IF step.busy != 0 %]
+                  [% INCLUDE renderBusyStatus %]
+                [% ELSIF step.status == 0 %]
+                  [% IF step.isnondeterministic %]
+                    <span class="warn">Succeeded with non-deterministic result</span>
+                  [% ELSE %]
+                    Succeeded
+                  [% END %]
+                  [% IF step.timesbuilt && step.timesbuilt > 1 %]
+                    ([% step.timesbuilt %] times)
+                  [% END %]
+                [% ELSIF step.status == 3 %]
+                  <span class="error">Aborted</span>[% IF step.errormsg %]: <em>[% HTML.escape(step.errormsg) %]</em>[% END %]
+                [% ELSIF step.status == 4 %]
+                  <span class="error">Cancelled</span>
+                [% ELSIF step.status == 7 %]
+                  <span class="error">Timed out</span>
+                [% ELSIF step.status == 8 %]
+                  <span class="error">Cached failure</span>
+                [% ELSIF step.status == 9 %]
+                  <span class="error">Unsupported system type</span>
+                [% ELSIF step.status == 10 %]
+                  <span class="error">Log limit exceeded</span>
+                [% ELSIF step.status == 11 %]
+                  <span class="error">Output limit exceeded</span>
+                [% ELSIF step.status == 12 %]
+                  <span class="error">Non-determinism detected</span> [% IF step.timesbuilt %] after [% HTML.escape(step.timesbuilt) %] times[% END %]
+                [% ELSIF step.errormsg %]
+                  <span class="error">Failed</span>: <em>[% HTML.escape(step.errormsg) %]</em>
+                [% ELSE %]
+                  <span class="error">Failed</span>
                 [% END %]
-              [% ELSIF step.status == 3 %]
-                <span class="error">Aborted</span>[% IF step.errormsg %]: <em>[% HTML.escape(step.errormsg) %]</em>[% END %]
-              [% ELSIF step.status == 4 %]
-                <span class="error">Cancelled</span>
-              [% ELSIF step.status == 7 %]
-                <span class="error">Timed out</span>
-              [% ELSIF step.status == 8 %]
-                <span class="error">Cached failure</span>
-              [% ELSIF step.status == 9 %]
-                <span class="error">Unsupported system type</span>
-              [% ELSIF step.status == 10 %]
-                <span class="error">Log limit exceeded</span>
-              [% ELSIF step.status == 11 %]
-                <span class="error">Output limit exceeded</span>
-              [% ELSIF step.status == 12 %]
-                <span class="error">Non-determinism detected</span> [% IF step.timesbuilt %] after [% HTML.escape(step.timesbuilt) %] times[% END %]
-              [% ELSIF step.errormsg %]
-                <span class="error">Failed</span>: <em>[% HTML.escape(step.errormsg) %]</em>
-              [% ELSE %]
-                <span class="error">Failed</span>
-              [% END %]
-              [%%] [%+ IF has_log; INCLUDE renderLogLinks url=log inRow=1; END %]
-              [%+ IF step.propagatedfrom; %](propagated from [% INCLUDE renderBuildIdLink id=step.propagatedfrom.get_column('id') %])[% END %]
-            </td>
-          </tr>
+                [%%] [%+ IF has_log; INCLUDE renderLogLinks url=log inRow=1; END %]
+                [%+ IF step.propagatedfrom; %](propagated from [% INCLUDE renderBuildIdLink id=step.propagatedfrom.get_column('id') %])[% END %]
+              </td>
+            </tr>
+          [% ELSE %]
+            [%# Pending step - no BuildSteps entry yet %]
+            <tr>
+              <td><em>N/A</em></td>
+              <td>
+                Build of <tt>[% step_info.drvpath | html %]</tt>
+              </td>
+              <td><em>n/a</em></td>
+              <td><em>n/a</em></td>
+              <td class="step-status"><span class="pending">Pending</span></td>
+            </tr>
+          [% END %]
+        [% END %]
+      [% ELSE %]
+        [%# Original logic for Running and Failed views %]
+        [% FOREACH step IN steps %]
+          [% IF ( type == "All" ) || ( type == "Failed" && step.busy == 0 && step.status != 0 ) || ( type == "Running" && step.busy != 0 ) %]
+            [% has_log = seen.${step.drvpath} ? 0 : buildStepLogExists(step);
+               seen.${step.drvpath} = 1;
+               log = c.uri_for('/build' build.id 'nixlog' step.stepnr); %]
+            <tr>
+              <td>[% HTML.escape(step.stepnr) %]</td>
+              <td>
+                [% IF step.type == 0 %]
+                  Build of <tt>[% INCLUDE renderOutputs outputs=step.buildstepoutputs %]</tt>
+                [% ELSE %]
+                  Substitution of <tt>[% INCLUDE renderOutputs outputs=step.buildstepoutputs %]</tt>
+                [% END %]
+              </td>
+              <td>
+                [% IF step.busy == 0;
+                     IF step.stoptime;
+                       INCLUDE renderDuration duration = step.stoptime - step.starttime;
+                     ELSE;
+                       %]<em>n/a</em>[%
+                     END;
+                   ELSIF build.finished;
+                     INCLUDE renderDuration duration = build.stoptime - step.starttime;
+                   ELSE;
+                     INCLUDE renderDuration duration = curTime - step.starttime;
+                   END %]
+              </td>
+              <td>[% IF step.busy != 0 || ((step.machine || step.starttime) && (step.status == 0 || step.status == 1 || step.status == 3 || step.status == 4 || step.status == 7)); INCLUDE renderMachineName machine=step.machine; ELSE; "<em>n/a</em>"; END %]</td>
+              <td class="step-status">
+                [% IF step.busy != 0 %]
+                  [% INCLUDE renderBusyStatus %]
+                [% ELSIF step.status == 0 %]
+                  [% IF step.isnondeterministic %]
+                    <span class="warn">Succeeded with non-deterministic result</span>
+                  [% ELSE %]
+                    Succeeded
+                  [% END %]
+                  [% IF step.timesbuilt && step.timesbuilt > 1 %]
+                    ([% step.timesbuilt %] times)
+                  [% END %]
+                [% ELSIF step.status == 3 %]
+                  <span class="error">Aborted</span>[% IF step.errormsg %]: <em>[% HTML.escape(step.errormsg) %]</em>[% END %]
+                [% ELSIF step.status == 4 %]
+                  <span class="error">Cancelled</span>
+                [% ELSIF step.status == 7 %]
+                  <span class="error">Timed out</span>
+                [% ELSIF step.status == 8 %]
+                  <span class="error">Cached failure</span>
+                [% ELSIF step.status == 9 %]
+                  <span class="error">Unsupported system type</span>
+                [% ELSIF step.status == 10 %]
+                  <span class="error">Log limit exceeded</span>
+                [% ELSIF step.status == 11 %]
+                  <span class="error">Output limit exceeded</span>
+                [% ELSIF step.status == 12 %]
+                  <span class="error">Non-determinism detected</span> [% IF step.timesbuilt %] after [% HTML.escape(step.timesbuilt) %] times[% END %]
+                [% ELSIF step.errormsg %]
+                  <span class="error">Failed</span>: <em>[% HTML.escape(step.errormsg) %]</em>
+                [% ELSE %]
+                  <span class="error">Failed</span>
+                [% END %]
+                [%%] [%+ IF has_log; INCLUDE renderLogLinks url=log inRow=1; END %]
+                [%+ IF step.propagatedfrom; %](propagated from [% INCLUDE renderBuildIdLink id=step.propagatedfrom.get_column('id') %])[% END %]
+              </td>
+            </tr>
+          [% END %]
         [% END %]
       [% END %]
     </tbody>
   </table>
+  [% IF type == "All" AND all_steps %]
+  <p class="text-muted"><small>Steps marked as "Pending" may be built by other builds and thus not appear in this build's step list.</small></p>
+  [% END %]
 [% END %]
 
 <ul class="nav nav-tabs">

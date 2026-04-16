@@ -116,6 +116,9 @@ sub build_GET {
 
     $c->stash->{steps} = [$build->buildsteps->search({}, {order_by => "stepnr desc"})];
 
+    # Get the complete step overview including pending steps
+    $c->stash->{all_steps} = [$self->getStepOverview($c, $build)];
+
     $c->stash->{binaryCachePublicUri} = $c->config->{binary_cache_public_uri};
 }
 
@@ -469,6 +472,82 @@ sub getDependencyGraph {
     }
 
     return $node;
+}
+
+
+sub collectAllDerivationPaths {
+    my ($self, $c, $path) = @_;
+    
+    my %all_drvs;
+    my $done = {};
+    
+    my $collect_refs = sub {
+        my ($node) = @_;
+        my $p = $node->{path};
+        if ($p =~ /\.drv$/) {
+            $all_drvs{$p} = 1;
+        }
+        for my $ref (@{$node->{refs} // []}) {
+            $collect_refs->($ref);
+        }
+    };
+    
+    my $root_node = getDependencyGraph($self, $c, 0, $done, $path);
+    $collect_refs->($root_node);
+    
+    return keys %all_drvs;
+}
+
+
+sub getStepOverview {
+    my ($self, $c, $build) = @_;
+    
+    my $drvPath = $build->drvpath;
+    return () unless $drvPath && $MACHINE_LOCAL_STORE->isValidPath($drvPath);
+    
+    # Collect all derivation paths in the dependency graph
+    my @all_drv_paths = $self->collectAllDerivationPaths($c, $drvPath);
+    
+    # Build a hash of existing steps by drvpath for fast lookup
+    my %existing_steps;
+    my $steps_rs = $build->buildsteps;
+    while (my $step = $steps_rs->next) {
+        my $step_drv = $step->drvpath;
+        if ($step_drv) {
+            $existing_steps{$step_drv} = $step;
+        }
+    }
+    
+    # Create overview with status for each derivation
+    my @overview;
+    for my $drv_path (@all_drv_paths) {
+        my $step = $existing_steps{$drv_path};
+        my $status;
+        
+        if ($step) {
+            # Determine status based on busy and status fields
+            if ($step->busy != 0) {
+                $status = 'running';
+            } elsif ($step->status == 0) {
+                $status = 'succeeded';
+            } elsif ($step->status == 6) {
+                $status = 'cached';
+            } else {
+                $status = 'failed';
+            }
+        } else {
+            $status = 'pending';
+        }
+        
+        push @overview, {
+            drvpath => $drv_path,
+            status => $status,
+            stepnr => $step ? $step->stepnr : undef,
+            step => $step,
+        };
+    }
+    
+    return @overview;
 }
 
 

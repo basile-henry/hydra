@@ -137,6 +137,11 @@ td.step-status span.warn {
     font-weight: bold;
 }
 
+td.step-status span.pending {
+    color: #888888;
+    font-style: italic;
+}
+
 /* Assumes borders are never desired in multi-row table heads */
 .table thead th {
     border-top: 0;
