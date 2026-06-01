@@ -202,4 +202,66 @@ subtest 'Delete jobset "job"' => sub {
   ok(!$jobsetinfo->is_success);
 };
 
+
+subtest 'Declarative project jobset deletion' => sub {
+  # Jobsets of a declarative project are managed via its `.jobsets` spec, so the
+  # HTTP API refuses to modify them -- except for orphaned (disabled + hidden)
+  # jobsets, which are the ones handleDeclarativeJobsetJson stamps when they
+  # drop out of the spec. Those must be deletable so their build products can be
+  # garbage collected.
+  my $declProject = $db->resultset('Projects')->create({
+    name => 'decltests',
+    displayname => 'Declarative Tests',
+    owner => 'alice',
+    declfile => 'spec.json',
+    decltype => 'git',
+    declvalue => 'https://example.org/repo.git master',
+  });
+
+  my $mkJobset = sub {
+    my ($name, $enabled, $hidden) = @_;
+    return $declProject->jobsets->create({
+      name => $name,
+      nixexprinput => "",
+      nixexprpath => "",
+      emailoverride => "",
+      enabled => $enabled,
+      hidden => $hidden,
+    });
+  };
+
+  subtest 'Active declarative jobset cannot be deleted' => sub {
+    $mkJobset->("active", 1, 0);
+    my $res = request(DELETE '/jobset/decltests/active',
+        Accept => 'application/json',
+        Cookie => $cookie
+    );
+    is($res->code, 403);
+    ok(defined $declProject->jobsets->find({ name => "active" }),
+        "active jobset still exists");
+  };
+
+  subtest 'Disabled-but-visible declarative jobset cannot be deleted' => sub {
+    $mkJobset->("disabled_visible", 0, 0);
+    my $res = request(DELETE '/jobset/decltests/disabled_visible',
+        Accept => 'application/json',
+        Cookie => $cookie
+    );
+    is($res->code, 403);
+    ok(defined $declProject->jobsets->find({ name => "disabled_visible" }),
+        "disabled-but-visible jobset still exists");
+  };
+
+  subtest 'Orphaned (disabled + hidden) declarative jobset can be deleted' => sub {
+    $mkJobset->("orphan", 0, 1);
+    my $res = request(DELETE '/jobset/decltests/orphan',
+        Accept => 'application/json',
+        Cookie => $cookie
+    );
+    ok($res->is_success);
+    ok(!defined $declProject->jobsets->find({ name => "orphan" }),
+        "orphan jobset has been deleted");
+  };
+};
+
 done_testing;

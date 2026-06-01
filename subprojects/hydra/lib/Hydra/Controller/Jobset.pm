@@ -96,7 +96,15 @@ sub jobset_DELETE {
 
     requireAdmin($c);
 
-    if (length($c->stash->{project}->declfile)) {
+    # Allow deleting jobsets of declarative projects only when they are already
+    # orphaned, i.e. disabled and hidden. This is the state that
+    # handleDeclarativeJobsetJson stamps on jobsets that are no longer in the
+    # project's `.jobsets` spec, so deleting them lets their build products be
+    # garbage collected without interfering with declarative management.
+    my $jobset = $c->stash->{jobset};
+    if (length($c->stash->{project}->declfile)
+        && ($jobset->enabled != 0 || !$jobset->hidden))
+    {
         error($c, "can't modify jobset of declarative project", 403);
     }
 
